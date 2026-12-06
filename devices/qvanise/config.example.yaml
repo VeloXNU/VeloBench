@@ -1,0 +1,51 @@
+# Example config for qvanise (nubia Pad Pro, SM8650).
+# Copy to config.yaml and fill in your physical device serial and local tool paths.
+device_id: qvanise
+serial: YOUR_DEVICE_SERIAL
+
+vidpid:
+  fastboot: ["18d1:d00d", "18d1:4ee0"]
+  edl: ["19d2:0112"]
+  edl_qdl: ["05c6:9008"]
+  usb_debug: ["1209:316d"]
+  android: ["18d1:d001", "19d2:1352", "19d2:0306"]
+
+usb_ports: ["4-1", "3-1"]
+
+steady_state: fastboot
+
+preflight:
+  fastboot_stable_s: 5
+  fastboot_timeout_s: 30
+  cold_edl_autoreset_wait_s: 300
+  poll_s: 2
+
+trigger:
+  deadline_s: 260
+  poll_s: 2
+
+reset:
+  attempts: 3
+  gap_s: 5
+  fastboot_wait_s: 25
+
+watchdog:
+  bark_s: 30
+  bite_s: 45
+  boot_args: "debug=0x14e uefi-watchdog=1 autoreset=180"
+  debug_short_wdt: [10000, 15000]
+
+channels: [edl_ramcon, fastboot_vars]
+
+tools:
+  edl_dir: /path/to/edl-tool
+  harness: /path/to/harness
+
+whitelist:
+  - "fastboot boot <wrapped.img>"
+  - "edl reset --resetmode=fastboot (<=3, 5 s apart)"
+  - "single Sahara memory-debug RAMCON dump (2 MiB)"
+forbidden:
+  - flash/erase/partition/set_active
+  - loader upload except a config-declared reset loader
+  - plain reset (boots Android) / adb commands on an unauthorized device

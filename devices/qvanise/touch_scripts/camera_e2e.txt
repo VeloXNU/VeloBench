@@ -1,0 +1,56 @@
+# NT01 Dual-Camera E2E Multi-Photo & Multi-Switch Stability Script
+# Coordinates: x in 0..30479 (left -> right), y in 0..20319 (top -> bottom).
+# Page 0 [10] Camera.app icon: (12700, 13800)
+# Camera.app Shutter button (measured from 0x6badd14c-idx18.jpg): (28100, 10160)
+# Camera.app Flip button (right sidebar near shutter; calibrate from Run 3B-2 JPEG): (28100, 13200)
+
+sleep 2000
+
+phase CAM_OPEN
+tap 12700 13800 8
+sleep 6000
+
+phase CAM_REAR_PHOTOS
+tap 28100 10160 8
+sleep 3000
+tap 28100 10160 8
+sleep 3000
+tap 28100 10160 8
+sleep 3000
+
+phase CAM_SWITCH_FRONT
+tap 28100 13200 8
+sleep 4500
+
+phase CAM_FRONT_PHOTOS
+tap 28100 10160 8
+sleep 3000
+tap 28100 10160 8
+sleep 3000
+tap 28100 10160 8
+sleep 3000
+
+phase CAM_SWITCH_STRESS
+# Switch 2: Front -> Rear + 2 photos
+tap 28100 13200 8
+sleep 4000
+tap 28100 10160 8
+sleep 3000
+tap 28100 10160 8
+sleep 3000
+
+# Switch 3: Rear -> Front + 2 photos
+tap 28100 13200 8
+sleep 4000
+tap 28100 10160 8
+sleep 3000
+tap 28100 10160 8
+sleep 3000
+
+# Switch 4: Front -> Rear + 1 photo
+tap 28100 13200 8
+sleep 4000
+tap 28100 10160 8
+sleep 3000
+
+end_phase

@@ -1,0 +1,8 @@
+# Capture direct USB lossless screenshots on settled SpringBoard Home Screen
+# (post-unlock, after PosterBoard wallpaper + iconservicesagent icons finish loading).
+sleep 32000
+phase USB_SCREENSHOT_HOME
+screenshot home_half 2 0
+sleep 1000
+screenshot home_half2 2 0
+end_phase

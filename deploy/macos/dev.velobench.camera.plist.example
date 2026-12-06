@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict>
+<key>Label</key><string>dev.velobench.camera</string>
+<key>ProgramArguments</key><array>
+<string>/path/to/velobench/tools/camera-venv/bin/python</string><string>-u</string><string>/path/to/velobench/tools/camera_worker.py</string></array>
+<key>EnvironmentVariables</key><dict>
+<key>VELOBENCH_API</key><string>http://127.0.0.1:8770</string>
+<key>CAMERA_SCREEN_CALIBRATION</key><string>/path/to/velobench/deploy/macos/camera/screen.json</string>
+<key>CAMERA_MAC_APP</key><string>/path/to/velobench/VeloBench Camera.app</string>
+</dict>
+<key>RunAtLoad</key><true/><key>KeepAlive</key><true/>
+<key>StandardOutPath</key><string>/path/to/velobench/runtime/camera.log</string>
+<key>StandardErrorPath</key><string>/path/to/velobench/runtime/camera.err</string>
+</dict></plist>

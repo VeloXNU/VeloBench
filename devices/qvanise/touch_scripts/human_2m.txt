@@ -1,0 +1,174 @@
+# NT01 ~2-Minute Human-Like Multi-Gesture Benchmark Script
+# Calibrated to ~80s nominal (~95s actual wall time with USB CDC ACM round-trip
+# and smoothstep dispatch), finishing all 6 phases + NT01_BENCH_2M_DONE by ~193s
+# uptime (cleanly ahead of the standard ~206s autoreset=180 boundary).
+# Screen coordinates (published 1800x2880 portrait space):
+#   x: 0..30479 (left -> right)
+#   y: 0..20319 (top -> bottom; strokeHuman maps to panel coordinates automatically)
+# Commands:
+#   phase <NAME>                  Mark start of FPS measurement window (flushes previous)
+#   swipe <x0> <y0> <x1> <y1> [frames]   Smoothstep stroke (~8ms/frame, 1..120 frames)
+#   tap <x> <y> [frames]          Tap stroke (default 8 frames = ~64ms)
+#   sleep <ms>                    Human dwell / read pause in milliseconds
+#   end_phase                     Explicitly close current phase window (optional)
+
+# ---------------------------------------------------------------------------
+# Phase 1: SWIPE_LEFT (~15.5s wall) — browse SpringBoard pages to the right
+# ---------------------------------------------------------------------------
+phase SWIPE_LEFT
+swipe 24400 10160 6000 10160 44
+sleep 1000
+swipe 24000 10300 6200 10050 42
+sleep 1000
+swipe 23800 9950 6400 10100 44
+sleep 1050
+swipe 24200 10160 6000 10250 40
+sleep 1000
+swipe 24500 10080 5800 10160 44
+sleep 1050
+swipe 23900 10220 6300 10120 42
+sleep 1000
+swipe 24100 10160 6100 10180 44
+sleep 1000
+swipe 24300 9980 5900 10100 42
+sleep 1050
+swipe 24000 10160 6200 10160 44
+sleep 1050
+
+# ---------------------------------------------------------------------------
+# Phase 2: SWIPE_RIGHT (~15.5s wall) — swipe back across pages & Today View
+# ---------------------------------------------------------------------------
+phase SWIPE_RIGHT
+swipe 6000 10160 24400 10160 44
+sleep 1000
+swipe 6200 10050 24000 10280 42
+sleep 1000
+swipe 6400 10200 23800 10020 44
+sleep 1050
+swipe 5800 10160 24500 10160 42
+sleep 1000
+swipe 6100 9960 24200 10180 42
+sleep 1000
+swipe 6300 10260 23900 10120 44
+sleep 1050
+swipe 6000 10160 24400 10160 42
+sleep 1000
+swipe 6200 10100 24100 10200 44
+sleep 1000
+swipe 6400 10160 23800 10140 44
+sleep 1050
+
+# ---------------------------------------------------------------------------
+# Phase 3: SWIPE_DOWN (~16s wall) — Spotlight Search & Notification Center
+# ---------------------------------------------------------------------------
+phase SWIPE_DOWN
+# Mid-screen Spotlight pull down, pause, swipe up to dismiss
+swipe 15240 6500 15240 14600 44
+sleep 1150
+swipe 15240 17500 15240 7000 38
+sleep 850
+# Top Notification Center pull down, browse, dismiss
+swipe 15240 20 15240 13200 46
+sleep 1200
+swipe 15240 19400 15240 5800 40
+sleep 850
+# Spotlight again with varied speed
+swipe 15100 6800 15240 14800 42
+sleep 1150
+swipe 15240 17800 15240 6800 36
+sleep 850
+# Notification Center pull down again
+swipe 15320 20 15240 12800 46
+sleep 1200
+swipe 15240 19200 15240 6000 40
+sleep 900
+# Spotlight brief check
+swipe 15240 6500 15240 14400 42
+sleep 1100
+swipe 15240 17600 15240 7200 38
+sleep 900
+
+# ---------------------------------------------------------------------------
+# Phase 4: SWIPE_UP (~16s wall) — Control Center & App Switcher / Home gestures
+# ---------------------------------------------------------------------------
+phase SWIPE_UP
+# Top-right Control Center pull + swipe up dismiss
+swipe 27500 20 27500 10600 44
+sleep 1150
+swipe 27500 19400 27500 7800 38
+sleep 850
+# Bottom-center App Switcher drag up, inspect cards, return Home
+swipe 15240 20300 15240 12400 50
+sleep 1200
+swipe 15240 20300 15240 5200 40
+sleep 850
+# Control Center again
+swipe 27400 20 27500 10400 44
+sleep 1150
+swipe 27500 19200 27500 8000 36
+sleep 850
+# App Switcher + Home
+swipe 15240 20300 15240 12200 50
+sleep 1200
+swipe 15240 20300 15240 5000 40
+sleep 900
+# Control Center + Home bar up
+swipe 27500 20 27500 10500 42
+sleep 1100
+swipe 27500 19500 27500 7600 38
+sleep 900
+
+# ---------------------------------------------------------------------------
+# Phase 5: OPEN_APP (~16s wall) — Launch Settings from Dock & scroll/browse
+# ---------------------------------------------------------------------------
+phase OPEN_APP
+# Tap Settings icon in Dock
+tap 25807 19537 8
+sleep 1600
+# Tap General -> right pane
+tap 19811 10970 8
+sleep 1150
+# Scroll down & up naturally as if reading settings
+swipe 19811 16600 19811 6400 42
+sleep 900
+swipe 19811 16400 19811 6600 42
+sleep 900
+swipe 19811 6600 19811 16400 42
+sleep 900
+swipe 19811 16800 19811 6200 40
+sleep 900
+swipe 19811 6400 19811 16600 42
+sleep 900
+# Also scroll left sidebar
+swipe 5200 15500 5200 7500 42
+sleep 950
+swipe 5200 7500 5200 15500 42
+sleep 1000
+
+# ---------------------------------------------------------------------------
+# Phase 6: CLOSE_APP (~15.5s wall) — Home-bar swipe up to close App & settle
+# ---------------------------------------------------------------------------
+phase CLOSE_APP
+# Swipe up from bottom home bar -> SpringBoard
+swipe 15240 20300 15240 5000 42
+sleep 1250
+# Re-open Settings briefly, scroll once, then swipe up Home
+tap 25807 19537 8
+sleep 1350
+swipe 19811 16200 19811 7200 40
+sleep 900
+swipe 15240 20300 15240 5000 42
+sleep 1250
+# Second cycle: open, browse, close back to Home Screen
+tap 25807 19537 8
+sleep 1350
+swipe 19811 15800 19811 7600 42
+sleep 900
+swipe 15240 20300 15240 5000 42
+sleep 1250
+# Final return-home sweep settle
+swipe 24000 10160 6200 10160 44
+sleep 900
+swipe 6200 10160 24000 10160 44
+sleep 950
+end_phase

@@ -1,0 +1,9 @@
+# Capture direct USB lossless screenshots on SpringBoard Home Screen (post-unlock).
+# 1st shot: scale=2 (900x1440 upright portrait) for fast sanity & timing check
+# 2nd shot: scale=1 (1800x2880 full native resolution)
+sleep 2500
+phase USB_SCREENSHOT_HOME
+screenshot home_half 2 0
+sleep 500
+screenshot home_full 1 0
+end_phase

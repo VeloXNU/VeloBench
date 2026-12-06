@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>Label</key><string>dev.velobench.qvanise</string>
+  <key>ProgramArguments</key><array>
+    <string>/usr/bin/caffeinate</string><string>-i</string>
+    <string>/path/to/velobench/tools/edl/.venv/bin/python</string>
+    <string>/path/to/velobench/tools/bench-daemon.py</string>
+  </array>
+  <key>WorkingDirectory</key><string>/path/to/velobench</string>
+  <key>EnvironmentVariables</key><dict>
+    <key>PATH</key><string>/path/to/android-sdk/platform-tools:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+    <key>VELOBENCH_HOST</key><string>127.0.0.1</string>
+    <key>VELOBENCH_API</key><string>http://127.0.0.1:8770</string>
+    <key>CAMERA_ENABLED</key><string>0</string>
+  </dict>
+  <key>RunAtLoad</key><true/><key>KeepAlive</key><true/>
+  <key>StandardOutPath</key><string>/path/to/velobench/runtime/daemon.log</string>
+  <key>StandardErrorPath</key><string>/path/to/velobench/runtime/daemon.err</string>
+</dict></plist>

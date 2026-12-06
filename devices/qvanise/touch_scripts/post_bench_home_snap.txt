@@ -1,0 +1,7 @@
+swipe 15240 20300 15240 5000 32
+sleep 600
+swipe 15240 20300 15240 5000 32
+sleep 1200
+screenshot home_half 2 0
+sleep 1000
+screenshot home_half2 2 0

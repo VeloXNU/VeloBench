@@ -1,0 +1,49 @@
+# VeloBench Device Adapter Template
+device_id: your_board
+serial: YOUR_DEVICE_SERIAL
+
+vidpid:
+  fastboot: ["18d1:d00d"]
+  edl: ["05c6:9008"]          # or device-specific crash-EDL VID:PID
+  edl_qdl: ["05c6:9008"]      # stock QDL - never upload a Firehose loader here
+  usb_debug: ["1209:316d"]    # optional native USB CDC-ACM kernel log device
+  android: ["18d1:d001"]
+
+usb_ports: ["1-1"]            # physical USB port path(s) from /sys/bus/usb/devices
+
+steady_state: fastboot
+
+preflight:
+  fastboot_stable_s: 5
+  fastboot_timeout_s: 30
+  cold_edl_autoreset_wait_s: 300
+  poll_s: 2
+
+trigger:
+  deadline_s: 260
+  poll_s: 2
+
+reset:
+  attempts: 3
+  gap_s: 5
+  fastboot_wait_s: 25
+
+watchdog:
+  bark_s: 30
+  bite_s: 45
+  boot_args: "debug=0x14e uefi-watchdog=1 autoreset=180"
+
+channels: [edl_ramcon, fastboot_vars]
+
+tools:
+  edl_dir: ""                 # or set VELOBENCH_EDL_DIR
+  harness: ""                 # or set VELOBENCH_HARNESS_DIR
+
+whitelist:
+  - "fastboot boot <wrapped.img>"
+  - "edl reset --resetmode=fastboot (<=3, 5 s apart)"
+  - "single Sahara memory-debug RAMCON dump (2 MiB)"
+forbidden:
+  - flash/erase/partition/set_active
+  - loader upload except a config-declared reset loader
+  - plain reset (boots Android) / adb commands on an unauthorized device
