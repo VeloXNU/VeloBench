@@ -7,7 +7,7 @@ vidpid:
   fastboot: ["18d1:d00d", "18d1:4ee0"]
   edl: ["19d2:0112"]
   edl_qdl: ["05c6:9008"]
-  usb_debug: ["1209:316d"]
+  usb_debug: ["1209:316d", "1209:316e"]
   android: ["18d1:d001", "19d2:1352", "19d2:0306"]
 
 usb_ports: ["4-1", "3-1"]

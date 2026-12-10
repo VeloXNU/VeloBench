@@ -1,0 +1,154 @@
+# Multi-App Open & Minimize 120Hz Reproduction Script (Portrait 1800x2880 -> 30479x20319)
+# Wait after BOOT_UNLOCK so SpringBoard's initial post-boot preload wave settles.
+sleep 10000
+
+# ---------------------------------------------------------------------------
+# App 1: SETTINGS (Grid Col 4 Row 6: 24722 16791)
+# ---------------------------------------------------------------------------
+phase OPEN_SETTINGS_COLD
+tap 24722 16791 6
+sleep 650
+end_phase
+sleep 1350
+screenshot verify_app_settings 2 0
+sleep 200
+
+phase MIN_SETTINGS_1
+swipe 15240 20250 15240 5500 32
+sleep 550
+end_phase
+sleep 450
+
+phase OPEN_SETTINGS_WARM
+tap 24722 16791 6
+sleep 650
+end_phase
+sleep 500
+
+phase MIN_SETTINGS_2
+swipe 15240 20250 15240 5500 32
+sleep 550
+end_phase
+sleep 450
+
+# ---------------------------------------------------------------------------
+# App 2: REMINDERS (Grid Col 3 Row 4: 18287 10865)
+# ---------------------------------------------------------------------------
+phase OPEN_REMINDERS_COLD
+tap 18287 10865 6
+sleep 650
+end_phase
+sleep 1350
+screenshot verify_app_reminders 2 0
+sleep 200
+
+phase MIN_REMINDERS_1
+swipe 15240 20250 15240 5500 32
+sleep 550
+end_phase
+sleep 450
+
+phase OPEN_REMINDERS_WARM
+tap 18287 10865 6
+sleep 650
+end_phase
+sleep 500
+
+phase MIN_REMINDERS_2
+swipe 15240 20250 15240 5500 32
+sleep 550
+end_phase
+sleep 450
+
+# ---------------------------------------------------------------------------
+# App 3: CALENDAR (Fixed Dock Icon: 11413 19613)
+# ---------------------------------------------------------------------------
+phase OPEN_CALENDAR_COLD
+tap 11413 19613 6
+sleep 650
+end_phase
+sleep 1350
+screenshot verify_app_calendar 2 0
+sleep 200
+
+phase MIN_CALENDAR_1
+swipe 15240 20250 15240 5500 32
+sleep 550
+end_phase
+sleep 450
+
+phase OPEN_CALENDAR_WARM
+tap 11413 19613 6
+sleep 650
+end_phase
+sleep 500
+
+phase MIN_CALENDAR_2
+swipe 15240 20250 15240 5500 32
+sleep 550
+end_phase
+sleep 450
+
+# ---------------------------------------------------------------------------
+# App 4: NOTES (Fixed Dock Icon: 16154 19613)
+# ---------------------------------------------------------------------------
+phase OPEN_NOTES_COLD
+tap 16154 19613 6
+sleep 650
+end_phase
+sleep 1350
+screenshot verify_app_notes 2 0
+sleep 200
+
+phase MIN_NOTES_1
+swipe 15240 20250 15240 5500 32
+sleep 550
+end_phase
+sleep 450
+
+phase OPEN_NOTES_WARM
+tap 16154 19613 6
+sleep 650
+end_phase
+sleep 500
+
+phase MIN_NOTES_2
+swipe 15240 20250 15240 5500 32
+sleep 550
+end_phase
+sleep 450
+
+# ---------------------------------------------------------------------------
+# App 5: SAFARI (Fixed Dock Icon: 4301 19613)
+# ---------------------------------------------------------------------------
+phase OPEN_SAFARI_COLD
+tap 4301 19613 6
+sleep 650
+end_phase
+sleep 1350
+screenshot verify_app_safari 2 0
+sleep 200
+
+phase MIN_SAFARI_1
+swipe 15240 20250 15240 5500 32
+sleep 550
+end_phase
+sleep 450
+
+phase OPEN_SAFARI_WARM
+tap 4301 19613 6
+sleep 650
+end_phase
+sleep 500
+
+phase MIN_SAFARI_2
+swipe 15240 20250 15240 5500 32
+sleep 550
+end_phase
+sleep 450
+
+# ---------------------------------------------------------------------------
+# Final Home Screen verification screenshot
+# ---------------------------------------------------------------------------
+sleep 400
+screenshot verify_home_end 2 0

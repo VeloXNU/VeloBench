@@ -263,6 +263,22 @@ class StateWorker:
             return False      # task died / heartbeat stale -> orphan
         return True           # fresh device lock == an active round owns the EDL
 
+    def _clear_usb_staging(self) -> None:
+        stage_dir = self._usb_staging_path.parent
+        for p in (self._usb_staging_path, stage_dir / "firmware.log",
+                  stage_dir / "kernel.log", stage_dir / "ios.log"):
+            try:
+                p.unlink()
+            except OSError:
+                pass
+        shots = stage_dir / "screenshots"
+        if shots.is_dir():
+            for sp in shots.glob("*.png"):
+                try:
+                    sp.unlink()
+                except OSError:
+                    pass
+
     def tick(self):
         ident = self.ident()
         usb = ident.get("state")
@@ -361,10 +377,7 @@ class StateWorker:
             self._usb_touch_job_id = None
             self._usb_touch_thread = None
             self._usb_touch_result = None
-            try:
-                self._usb_staging_path.unlink()
-            except OSError:
-                pass
+            self._clear_usb_staging()
         if state != "fastboot":
             self._fastboot_reset_done = False
         if state == "android":
@@ -375,10 +388,7 @@ class StateWorker:
             self._return_android_pending = False
             self._fastboot_reset_done = False
             self._usb_capture_stats = None
-            try:
-                self._usb_staging_path.unlink()
-            except OSError:
-                pass
+            self._clear_usb_staging()
             if self.needs_physical:
                 self.needs_physical = False
                 self.fail_streak = dict(dump=0, reset=0)
@@ -719,7 +729,10 @@ class StateWorker:
             shutil.copyfile(self._usb_staging_path, usb_log_dest)
             summary = inspect_usb_log_bytes(usb_log_dest.read_bytes())
             capture_meta = dict(self._usb_capture_stats or {})
+            qul_banner_ok = bool(capture_meta.get("qul_mode") and summary["bytes"] > 0)
+            banner_seen = bool(summary["banner_seen"] or qul_banner_ok)
             capture_meta.update(summary)
+            capture_meta["banner_seen"] = banner_seen
             capture_meta["active"] = False
             capture_meta["path"] = str(usb_log_dest)
             (out / "usb-capture.json").write_text(
@@ -732,7 +745,7 @@ class StateWorker:
                     markers["A.usb_log_captured"] = {
                         "bytes": summary["bytes"],
                         "lines": summary["lines"],
-                        "banner_seen": summary["banner_seen"],
+                        "banner_seen": banner_seen,
                         "sha256": summary["sha256"],
                         "path": str(usb_log_dest),
                     }
@@ -741,6 +754,39 @@ class StateWorker:
             except OSError:
                 pass
             self._usb_capture_stats = None
+        for qul_name in ("firmware.log", "kernel.log", "ios.log"):
+            staged_qul = self._usb_staging_path.parent / qul_name
+            if staged_qul.is_file() and staged_qul.stat().st_size > 0:
+                shutil.copyfile(staged_qul, out / qul_name)
+                try:
+                    staged_qul.unlink()
+                except OSError:
+                    pass
+        staged_shots = self._usb_staging_path.parent / "screenshots"
+        if staged_shots.is_dir():
+            (out / "screenshots").mkdir(parents=True, exist_ok=True)
+            for sp in sorted(staged_shots.glob("*.png")):
+                shutil.copyfile(sp, out / "screenshots" / sp.name)
+                try:
+                    sp.unlink()
+                except OSError:
+                    pass
+        if dump_path is not None and Path(dump_path).is_file():
+            try:
+                from .qul_codec import parse_ramcon_qul_arena
+                qul_ramcon = parse_ramcon_qul_arena(Path(dump_path).read_bytes())
+                if qul_ramcon:
+                    for key, live_name, rc_name in (
+                        ("firmware", "firmware.log", "ramcon-firmware.log"),
+                        ("kernel", "kernel.log", "ramcon-kernel.log"),
+                        ("ios", "ios.log", "ramcon-ios.log"),
+                    ):
+                        blob = qul_ramcon["streams"][key]["data"]
+                        if blob:
+                            dest = out / (rc_name if (out / live_name).is_file() else live_name)
+                            dest.write_bytes(blob)
+            except Exception:
+                pass
         shots_dir = out / "screenshots"
         shot_files = sorted(shots_dir.glob("*.png")) if shots_dir.is_dir() else []
         if isinstance(evidence, dict) and shot_files:
@@ -777,7 +823,9 @@ class StateWorker:
         if not job_id:
             (out / "orphan-dump.marker").write_text("no active round; EDL dump + reset\n")
         index = []
-        for name in ("dump.bin", "evidence.json", "phase.log", "usb-kernel.log", "usb-capture.json"):
+        for name in ("dump.bin", "evidence.json", "phase.log", "usb-kernel.log", "usb-capture.json",
+                     "firmware.log", "kernel.log", "ios.log",
+                     "ramcon-firmware.log", "ramcon-kernel.log", "ramcon-ios.log"):
             if name in ("usb-kernel.log", "usb-capture.json") and not has_log:
                 continue
             path = out / name
@@ -785,7 +833,8 @@ class StateWorker:
                 blob = path.read_bytes()
                 kind = ("ramcon" if name == "dump.bin" else
                         "evidence" if name == "evidence.json" else
-                        "usb_log" if name == "usb-kernel.log" else
+                        "usb_log" if name in ("usb-kernel.log", "firmware.log", "kernel.log", "ios.log",
+                                              "ramcon-firmware.log", "ramcon-kernel.log", "ramcon-ios.log") else
                         "metadata" if name == "usb-capture.json" else "log")
                 index.append(dict(name=name, path=str(path),
                                   sha256=hashlib.sha256(blob).hexdigest(), size=len(blob),

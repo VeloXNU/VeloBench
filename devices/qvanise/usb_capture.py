@@ -5,11 +5,29 @@ import collections
 import hashlib
 import os
 import select
+import struct
 import termios
 import threading
 import time
 import tty
 from pathlib import Path
+
+from .qul_codec import (
+    CH_CTRL_RSP,
+    CH_FW_LOG,
+    CH_HANDOFF,
+    CH_IOS_LOG,
+    CH_KERN_LOG,
+    CH_SNAP_DATA,
+    CH_SNAP_META,
+    FLAG_EOF,
+    SNAP_ENC_LZ4,
+    QulStreamDecoder,
+    crc32c,
+    encode_png,
+    looks_like_qul1_stream,
+    lz4_decompress_block,
+)
 
 BANNER_BYTES = b"QCOM XNU USB CDC ACM v1"
 
@@ -60,6 +78,18 @@ class UsbLogCapture:
         self._snap_frames: collections.deque[bytes] = collections.deque()
         self._snap_frame_count = 0
         self._rx_line_buf = bytearray()
+        self._qul_mode: bool | None = True if self.vidpid == "1209:316e" else None
+        self._qul_dec = QulStreamDecoder()
+        self._qul_fw_bytes = 0
+        self._qul_kern_bytes = 0
+        self._qul_ios_bytes = 0
+        self._qul_handoff: tuple[int, int, int, int] | None = None
+        self._qul_snap: dict | None = None
+        self._qul_snap_done: collections.deque[dict] = collections.deque()
+        self._qul_fw_path = self.output_path.parent / "firmware.log"
+        self._qul_kern_path = self.output_path.parent / "kernel.log"
+        self._qul_ios_path = self.output_path.parent / "ios.log"
+        self._qul_snaps_dir = self.output_path.parent / "screenshots"
 
     def start(self) -> None:
         if self._thread is not None and self._thread.is_alive():
@@ -147,6 +177,11 @@ class UsbLogCapture:
                 self._ctl_cond.wait(timeout=min(0.1, rem))
             return self._ctl_replies.popleft()
 
+    @property
+    def is_qul_mode(self) -> bool:
+        with self._lock:
+            return bool(self._qul_mode or self.vidpid == "1209:316e")
+
     def drain_snap_frames(self) -> list[bytes]:
         with self._lock:
             out = list(self._snap_frames)
@@ -164,6 +199,24 @@ class UsbLogCapture:
                     return None
                 self._ctl_cond.wait(timeout=min(0.1, rem))
             return self._snap_frames.popleft()
+
+    def drain_qul_snaps(self) -> list[dict]:
+        with self._lock:
+            out = list(self._qul_snap_done)
+            self._qul_snap_done.clear()
+            return out
+
+    def pop_qul_snap(self, timeout: float = 2.0) -> dict | None:
+        deadline = time.monotonic() + max(0.05, float(timeout))
+        with self._lock:
+            while not self._qul_snap_done:
+                if self._stop.is_set() or (not self._active and self._fd is None):
+                    return None
+                rem = deadline - time.monotonic()
+                if rem <= 0:
+                    return None
+                self._ctl_cond.wait(timeout=min(0.1, rem))
+            return self._qul_snap_done.popleft()
 
     def wait_for_log(self, needle: bytes | str, timeout: float = 150.0,
                      stop_event: threading.Event | None = None) -> bool:
@@ -243,16 +296,101 @@ class UsbLogCapture:
                 "ended_at": self._ended_at,
                 "bytes": summary["bytes"],
                 "lines": summary["lines"],
-                "banner_seen": summary["banner_seen"],
+                "banner_seen": summary["banner_seen"] or bool(
+                    self._qul_mode and (self._qul_fw_bytes + self._qul_kern_bytes + self._qul_ios_bytes) > 0
+                ),
                 "sha256": summary["sha256"],
                 "snap_frames": self._snap_frame_count,
+                "qul_mode": bool(self._qul_mode),
+                "fw_bytes": self._qul_fw_bytes,
+                "kern_bytes": self._qul_kern_bytes,
+                "ios_bytes": self._qul_ios_bytes,
+                "handoff": self._qul_handoff,
                 "error": self._error,
                 "active": self._active,
             }
 
+    def _process_qul_chunk(self, chunk: bytes, out_fh, fw_fh, kern_fh, ios_fh) -> None:
+        def _on_frame(frame) -> None:
+            ch = frame.channel
+            if ch == CH_FW_LOG:
+                if frame.payload:
+                    fw_fh.write(frame.payload)
+                    fw_fh.flush()
+                    self._qul_fw_bytes += len(frame.payload)
+            elif ch == CH_KERN_LOG:
+                if frame.payload:
+                    kern_fh.write(frame.payload)
+                    kern_fh.flush()
+                    out_fh.write(frame.payload)
+                    out_fh.flush()
+                    self._qul_kern_bytes += len(frame.payload)
+            elif ch == CH_IOS_LOG:
+                if frame.payload:
+                    ios_fh.write(frame.payload)
+                    ios_fh.flush()
+                    self._qul_ios_bytes += len(frame.payload)
+            elif ch == CH_CTRL_RSP and len(frame.payload) >= 12:
+                with self._lock:
+                    self._ctl_replies.append(frame.payload)
+                    self._ctl_cond.notify_all()
+            elif ch == CH_SNAP_META and len(frame.payload) >= 28:
+                fid, w, h, raw_b, enc_b, raw_crc, pfmt, enc, _ = struct.unpack_from(
+                    "<IIIIIIBBH", frame.payload, 0
+                )
+                self._qul_snap = dict(
+                    frame_id=fid, width=w, height=h, raw_bytes=raw_b,
+                    encoded_bytes=enc_b, raw_crc32c=raw_crc, pixel_fmt=pfmt,
+                    encoding=enc, buf=bytearray(),
+                )
+            elif ch == CH_SNAP_DATA and self._qul_snap is not None:
+                snap = self._qul_snap
+                snap["buf"].extend(frame.payload)
+                if (frame.flags & FLAG_EOF) or len(snap["buf"]) >= snap["encoded_bytes"]:
+                    raw_pay = bytes(snap["buf"][: snap["encoded_bytes"]])
+                    pixels = (
+                        lz4_decompress_block(raw_pay, expected_len=snap["raw_bytes"])
+                        if snap["encoding"] == SNAP_ENC_LZ4
+                        else raw_pay
+                    )
+                    if crc32c(pixels) == snap["raw_crc32c"]:
+                        png = encode_png(snap["width"], snap["height"], snap["pixel_fmt"], pixels)
+                        self._qul_snaps_dir.mkdir(parents=True, exist_ok=True)
+                        snap_path = self._qul_snaps_dir / f"frame_{snap['frame_id']:04d}.png"
+                        snap_path.write_bytes(png)
+                        done_item = dict(
+                            frame_id=snap["frame_id"],
+                            path=snap_path,
+                            width=snap["width"],
+                            height=snap["height"],
+                            pixel_fmt=snap["pixel_fmt"],
+                            encoding=snap["encoding"],
+                            raw_bytes=snap["raw_bytes"],
+                            encoded_bytes=snap["encoded_bytes"],
+                            png_bytes=len(png),
+                            raw_crc32c=snap["raw_crc32c"],
+                            rgb24=pixels,
+                        )
+                        with self._lock:
+                            self._snap_frame_count += 1
+                            self._qul_snap_done.append(done_item)
+                            self._ctl_cond.notify_all()
+                    self._qul_snap = None
+            elif ch == CH_HANDOFF and len(frame.payload) >= 16:
+                with self._lock:
+                    self._qul_handoff = struct.unpack_from("<IIII", frame.payload, 0)
+                    self._ctl_cond.notify_all()
+
+        self._qul_dec.feed(chunk, on_frame=_on_frame)
+        with self._lock:
+            self._bytes += len(chunk)
+
     def _run(self) -> None:
         fd: int | None = None
         out_fh = None
+        fw_fh = None
+        kern_fh = None
+        ios_fh = None
         try:
             fd = os.open(self.tty_path, os.O_RDWR | os.O_NOCTTY | os.O_NONBLOCK)
             _configure_raw_tty(fd)
@@ -278,6 +416,15 @@ class UsbLogCapture:
                         break
                     # EOF on PTY slave / disconnected ttyACM
                     break
+                if self._qul_mode is None:
+                    self._qul_mode = looks_like_qul1_stream(chunk)
+                if self._qul_mode:
+                    if fw_fh is None:
+                        fw_fh = self._qul_fw_path.open("ab")
+                        kern_fh = self._qul_kern_path.open("ab")
+                        ios_fh = self._qul_ios_path.open("ab")
+                    self._process_qul_chunk(chunk, out_fh, fw_fh, kern_fh, ios_fh)
+                    continue
                 self._rx_line_buf.extend(chunk)
                 replies_found: list[bytes] = []
                 snaps_found: list[bytes] = []
@@ -325,6 +472,13 @@ class UsbLogCapture:
                     out_fh.close()
                 except OSError:
                     pass
+            for extra_fh in (fw_fh, kern_fh, ios_fh):
+                if extra_fh is not None:
+                    try:
+                        extra_fh.flush()
+                        extra_fh.close()
+                    except OSError:
+                        pass
             with self._lock:
                 self._fd = None
                 self._ctl_cond.notify_all()

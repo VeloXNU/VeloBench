@@ -11,6 +11,12 @@ function fmtMs(ms) {
   return n >= 1000 ? `${(n / 1000).toFixed(1)}s` : `${n}ms`;
 }
 
+function fmtFrameMs(us) {
+  if (us === null || us === undefined || Number.isNaN(Number(us))) return '—';
+  const ms = Number(us) / 1000;
+  return `${ms >= 100 ? ms.toFixed(1) : ms.toFixed(2)}ms`;
+}
+
 function fpsTone(fpsVal, fault = false) {
   if (fault) return 'warn';
   if (fpsVal === null || fpsVal === undefined) return 'idle';
@@ -93,6 +99,26 @@ export function FpsPanel({ fps, fpsPhases }) {
   const faults = fps?.fsr_fault_beats ?? 0;
   const errs = (fps?.err_total ?? 0) + (fps?.to_total ?? 0);
 
+  const minVals = phases.map((p) => p.min_us).filter((v) => v !== null && v !== undefined);
+  const maxVals = phases.map((p) => p.max_us).filter((v) => v !== null && v !== undefined);
+  const minFrameUs = fps?.min_frame_us ?? (minVals.length ? Math.min(...minVals) : null);
+  const maxFrameUs = fps?.max_frame_us ?? (maxVals.length ? Math.max(...maxVals) : null);
+  let avgFrameUs = fps?.avg_frame_us ?? null;
+  if (avgFrameUs == null) {
+    const avgRows = phases.filter((p) => p.avg_us !== null && p.avg_us !== undefined);
+    if (avgRows.length) {
+      const wSum = avgRows.reduce((acc, p) => acc + Number(p.avg_us) * (Number(p.n_frames ?? p.sw_ret ?? p.frames ?? 1) || 1), 0);
+      const wTot = avgRows.reduce((acc, p) => acc + (Number(p.n_frames ?? p.sw_ret ?? p.frames ?? 1) || 1), 0);
+      if (wTot > 0) avgFrameUs = Math.round(wSum / wTot);
+    }
+  }
+  const dropActRows = phases.filter((p) => p.drop_act !== null && p.drop_act !== undefined);
+  const dropTotRows = phases.filter((p) => p.drop_tot !== null && p.drop_tot !== undefined);
+  const dropFrames = fps?.drop_frames ?? (dropActRows.length ? dropActRows.reduce((acc, p) => acc + Number(p.drop_act), 0) : null);
+  const dropFramesTotal = fps?.drop_frames_total ?? (dropTotRows.length ? dropTotRows.reduce((acc, p) => acc + Number(p.drop_tot), 0) : null);
+  const low1Vals = phases.map((p) => p.low1_fps).filter((v) => v !== null && v !== undefined);
+  const low1Fps = fps?.low1_fps ?? (low1Vals.length ? Math.min(...low1Vals) : null);
+
   return (
     <div className="fps-panel">
       <div className="fps-kpi-grid">
@@ -112,6 +138,20 @@ export function FpsPanel({ fps, fpsPhases }) {
           <span className="fps-kpi-label">峰值 Peak FPS</span>
           <span className="fps-kpi-value mono">{fmtFps(peak)}</span>
           <span className="fps-kpi-sub">{fps?.peak_phase_fps != null ? 'phase peak' : 'live interval peak'}</span>
+        </div>
+        <div className="fps-kpi">
+          <span className="fps-kpi-label">帧时间 (Min / Avg / Max)</span>
+          <span className="fps-kpi-value mono">{fmtFrameMs(avgFrameUs)}</span>
+          <span className="fps-kpi-sub">{`min ${fmtFrameMs(minFrameUs)} · max ${fmtFrameMs(maxFrameUs)}`}</span>
+        </div>
+        <div className="fps-kpi">
+          <span className="fps-kpi-label">丢帧数目 (Drop)</span>
+          <span className="fps-kpi-value">
+            <Badge tone={dropFrames === 0 ? 'good' : (dropFrames > 0 ? 'warn' : 'idle')}>
+              {dropFrames != null ? `${dropFrames}` : '—'}
+            </Badge>
+          </span>
+          <span className="fps-kpi-sub">{`drop_tot=${dropFramesTotal ?? '—'} · 1%low=${fmtFps(low1Fps)}`}</span>
         </div>
         <div className="fps-kpi">
           <span className="fps-kpi-label">Swaps (Retire/Sub)</span>
@@ -144,6 +184,10 @@ export function FpsPanel({ fps, fpsPhases }) {
                   <th>Swaps (Sub / Ret)</th>
                   <th>FPS</th>
                   <th>Active</th>
+                  <th>最小帧</th>
+                  <th>平均帧</th>
+                  <th>最大帧</th>
+                  <th>丢帧 (活跃/总)</th>
                   <th>p50 / p95</th>
                   <th>VSync</th>
                   <th>FSR</th>
@@ -169,6 +213,16 @@ export function FpsPanel({ fps, fpsPhases }) {
                         </div>
                       </td>
                       <td className="mono">{p.afps != null ? fmtFps(p.afps) : (p.p50_hz != null ? `${fmtFps(p.p50_hz)}Hz` : '—')}</td>
+                      <td className="mono">{fmtFrameMs(p.min_us)}</td>
+                      <td className="mono">{fmtFrameMs(p.avg_us)}</td>
+                      <td className="mono">{fmtFrameMs(p.max_us)}</td>
+                      <td className="mono">
+                        {p.drop_act != null ? (
+                          <Badge tone={p.drop_act === 0 ? 'good' : 'warn'} compact>
+                            {`${p.drop_act} / ${p.drop_tot ?? p.drop_act}`}
+                          </Badge>
+                        ) : '—'}
+                      </td>
                       <td className="mono small muted">
                         {p.p50_us != null ? `${(p.p50_us / 1000).toFixed(1)} / ${p.p95_us != null ? (p.p95_us / 1000).toFixed(1) : '—'} ms` : '—'}
                       </td>

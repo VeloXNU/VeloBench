@@ -421,11 +421,25 @@ class Service:
                 try:
                     ev = json.loads(ev_path.read_text(encoding="utf-8", errors="replace"))
                     if isinstance(ev, dict) and isinstance(ev.get("fps"), dict) and ev["fps"].get("has_data"):
-                        result = {"fps": ev["fps"], "fps_phases": ev.get("fps_phases") or []}
+                        ev_phases = ev.get("fps_phases") or []
+                        has_low1_metrics = any(
+                            isinstance(p, dict) and p.get("avg_us") is not None for p in ev_phases
+                        )
+                        if has_low1_metrics or (not usb_path.is_file() and not (run_dir / "kernel.log").is_file()):
+                            result = {"fps": ev["fps"], "fps_phases": ev_phases}
                 except (OSError, ValueError):
                     pass
             if result is None:
-                result = parse_fps_from_dir(run_dir)
+                parsed_dir = parse_fps_from_dir(run_dir)
+                if parsed_dir is not None:
+                    result = parsed_dir
+                elif ev_path.is_file():
+                    try:
+                        ev = json.loads(ev_path.read_text(encoding="utf-8", errors="replace"))
+                        if isinstance(ev, dict) and isinstance(ev.get("fps"), dict) and ev["fps"].get("has_data"):
+                            result = {"fps": ev["fps"], "fps_phases": ev.get("fps_phases") or []}
+                    except (OSError, ValueError):
+                        pass
             with self._fps_lock:
                 if len(self._fps_cache) > 1024:
                     self._fps_cache.clear()

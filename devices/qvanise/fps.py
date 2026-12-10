@@ -6,11 +6,13 @@ from pathlib import Path
 
 _STAMP_RE = re.compile(r"\[\s*(\d+(?:\.\d+)?)\s*\]:")
 _PHASE_FPS_RE = re.compile(r"NT01_PHASE_FPS\s+([^\r\n]+)")
+_PHASE_LOW1_RE = re.compile(r"NT01_PHASE_LOW1\s+([^\r\n]+)")
 _NT01_FPS_RE = re.compile(r"NT01_FPS\s+([A-Za-z0-9_.-]+)\s+([^\r\n]+)")
 _BENCH_DONE_RE = re.compile(r"NT01_BENCH_2M_DONE\s+([^\r\n]+)")
 _GPU_LIVE_RE = re.compile(r"NT01_GPU_LIVE\s+([^\r\n]+)")
 _P50_RE = re.compile(r"^(\d+)\((\d+(?:\.\d+)?)Hz\)$")
 _HIST_RE = re.compile(r"^\[(\d+),(\d+),(\d+),(\d+)\]$")
+_DROP_PAIR_RE = re.compile(r"^(\d+)/(\d+)$")
 
 # SMMU FSR fault bits checked by Nt01Hwsched.inc (line 1489).
 FSR_FAULT_MASK = 0xC00001FE
@@ -57,6 +59,8 @@ def parse_fps_text(text: str) -> dict:
     """Parse NT01_PHASE_FPS, NT01_FPS, NT01_BENCH_2M_DONE, and NT01_GPU_LIVE from log text."""
     phase_fps_map: dict[tuple, dict] = {}
     phase_fps_order: list[tuple] = []
+    phase_low1_seen: set[tuple] = set()
+    phase_low1_by_phase: dict[str, list[dict]] = {}
     nt01_fps_map: dict[tuple, dict] = {}
     nt01_fps_order: list[tuple] = []
     live_by_beat: dict[int, dict] = {}
@@ -101,6 +105,44 @@ def parse_fps_text(text: str) -> dict:
                 }
                 phase_fps_map[key] = rec
                 phase_fps_order.append(key)
+
+        for m in _PHASE_LOW1_RE.finditer(raw_line):
+            kv = _parse_kv_tokens(m.group(1))
+            phase = kv.get("phase")
+            if not phase:
+                continue
+            n_frames = _to_int(kv.get("n"))
+            min_us = _to_int(kv.get("min_us"))
+            max_us = _to_int(kv.get("max_us"))
+            avg_us = _to_int(kv.get("avg_us"))
+            drop_act = drop_tot = None
+            drop_val = kv.get("drop")
+            if drop_val:
+                dm = _DROP_PAIR_RE.match(drop_val)
+                if dm:
+                    drop_act = int(dm.group(1))
+                    drop_tot = int(dm.group(2))
+                else:
+                    single_drop = _to_int(drop_val)
+                    if single_drop is not None:
+                        drop_act = drop_tot = single_drop
+            low1_key = (phase, n_frames, min_us, max_us, avg_us, drop_act, drop_tot)
+            if low1_key in phase_low1_seen:
+                continue
+            phase_low1_seen.add(low1_key)
+            phase_low1_by_phase.setdefault(phase, []).append({
+                "n_frames": n_frames,
+                "min_us": min_us,
+                "max_us": max_us,
+                "avg_us": avg_us,
+                "drop_act": drop_act,
+                "drop_tot": drop_tot,
+                "lp50_us": _to_int(kv.get("lp50")),
+                "lp95_us": _to_int(kv.get("lp95")),
+                "lp99_us": _to_int(kv.get("lp99")),
+                "low1_us": _to_int(kv.get("low1_us")),
+                "low1_fps": _to_float(kv.get("low1_fps")),
+            })
 
         for m in _NT01_FPS_RE.finditer(raw_line):
             phase = m.group(1)
@@ -211,6 +253,15 @@ def parse_fps_text(text: str) -> dict:
                         rec[field] = extra[field]
                 if rec.get("t_s") is None and extra.get("t_s") is not None:
                     rec["t_s"] = extra["t_s"]
+            low1_matches = phase_low1_by_phase.get(rec["phase"])
+            if low1_matches:
+                low1 = low1_matches.pop(0)
+                for field in ("n_frames", "min_us", "max_us", "avg_us", "drop_act", "drop_tot", "low1_us", "low1_fps"):
+                    if rec.get(field) is None and low1.get(field) is not None:
+                        rec[field] = low1[field]
+                for src_f, dst_f in (("lp50_us", "p50_us"), ("lp95_us", "p95_us"), ("lp99_us", "p99_us")):
+                    if rec.get(dst_f) is None and low1.get(src_f) is not None:
+                        rec[dst_f] = low1[src_f]
             fps_phases.append(rec)
         # Append any leftover NT01_FPS phases not covered by NT01_PHASE_FPS
         for k in nt01_fps_order:
@@ -326,6 +377,27 @@ def parse_fps_text(text: str) -> dict:
     )
     active_fps = phases_active_fps if phases_active_fps is not None else live_active_fps
 
+    min_vals = [p["min_us"] for p in fps_phases if p.get("min_us") is not None]
+    max_vals = [p["max_us"] for p in fps_phases if p.get("max_us") is not None]
+    min_frame_us = min(min_vals) if min_vals else None
+    max_frame_us = max(max_vals) if max_vals else None
+    avg_items = [
+        (p["avg_us"], p.get("n_frames") or p.get("sw_ret") or p.get("frames") or 1)
+        for p in fps_phases
+        if p.get("avg_us") is not None
+    ]
+    avg_frame_us = None
+    if avg_items:
+        w_tot = sum(w for _, w in avg_items)
+        if w_tot > 0:
+            avg_frame_us = round(sum(v * w for v, w in avg_items) / w_tot)
+    drop_act_vals = [p["drop_act"] for p in fps_phases if p.get("drop_act") is not None]
+    drop_tot_vals = [p["drop_tot"] for p in fps_phases if p.get("drop_tot") is not None]
+    drop_frames = sum(drop_act_vals) if drop_act_vals else None
+    drop_frames_total = sum(drop_tot_vals) if drop_tot_vals else None
+    low1_vals = [p["low1_fps"] for p in fps_phases if p.get("low1_fps") is not None]
+    low1_fps = min(low1_vals) if low1_vals else None
+
     summary = {
         "has_data": bool(fps_phases or beats),
         "avg_fps": avg_fps,
@@ -333,6 +405,12 @@ def parse_fps_text(text: str) -> dict:
         "overall_fps": overall_fps,
         "peak_interval_fps": peak_interval_fps,
         "peak_phase_fps": peak_phase_fps,
+        "min_frame_us": min_frame_us,
+        "max_frame_us": max_frame_us,
+        "avg_frame_us": avg_frame_us,
+        "drop_frames": drop_frames,
+        "drop_frames_total": drop_frames_total,
+        "low1_fps": low1_fps,
         "phases_count": len(fps_phases),
         "live_beats": len(beats),
         "total_swaps": sw_retire,
@@ -363,6 +441,12 @@ def compact_fps_summary(fps_summary: dict | None, fps_phases: list[dict] | None 
         "overall_fps": fps_summary.get("overall_fps"),
         "peak_interval_fps": fps_summary.get("peak_interval_fps"),
         "peak_phase_fps": fps_summary.get("peak_phase_fps"),
+        "min_frame_us": fps_summary.get("min_frame_us"),
+        "max_frame_us": fps_summary.get("max_frame_us"),
+        "avg_frame_us": fps_summary.get("avg_frame_us"),
+        "drop_frames": fps_summary.get("drop_frames"),
+        "drop_frames_total": fps_summary.get("drop_frames_total"),
+        "low1_fps": fps_summary.get("low1_fps"),
         "phases_count": fps_summary.get("phases_count", 0),
         "live_beats": fps_summary.get("live_beats", 0),
         "total_swaps": fps_summary.get("total_swaps", 0),
@@ -380,6 +464,12 @@ def compact_fps_summary(fps_summary: dict | None, fps_phases: list[dict] | None 
                 "fps": p.get("fps"),
                 "afps": p.get("afps"),
                 "sw_ret": p.get("sw_ret"),
+                "min_us": p.get("min_us"),
+                "max_us": p.get("max_us"),
+                "avg_us": p.get("avg_us"),
+                "drop_act": p.get("drop_act"),
+                "drop_tot": p.get("drop_tot"),
+                "low1_fps": p.get("low1_fps"),
             }
             for p in fps_phases
         ]
@@ -390,8 +480,10 @@ def parse_fps_from_dir(run_dir: str | Path) -> dict | None:
     """Read usb-kernel.log (and fallback phase.log / dump.bin text) from an artifact dir."""
     directory = Path(run_dir)
     chunks: list[str] = []
-    for name in ("usb-kernel.log", "phase.log"):
+    for name in ("usb-kernel.log", "kernel.log", "phase.log"):
         path = directory / name
+        if name == "kernel.log" and chunks:
+            continue
         if path.is_file():
             try:
                 chunks.append(path.read_text(encoding="utf-8", errors="replace"))

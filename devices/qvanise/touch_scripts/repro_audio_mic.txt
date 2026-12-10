@@ -1,0 +1,47 @@
+# NT01 Audio + Mic E2E UI Test (audio=13, narrowed nt01-amx-cap=1)
+# Coordinates verified from verify_audio_sounds.png and verify_audio_cc.png
+
+sleep 1500
+
+phase AUDIO_UNLOCK
+swipe 15240 20000 15240 11000 35
+sleep 2000
+
+phase AUDIO_SOUNDS_INPUT
+tap 24722 16791 6
+sleep 2000
+tap 3350 15180 6
+sleep 1200
+tap 18000 3760 6
+sleep 1500
+screenshot verify_audio_input 2 0
+tap 11430 815 6
+sleep 1000
+
+phase AUDIO_SOUNDS_RINGTONE
+swipe 15000 6150 25000 6150 25
+sleep 2500
+tap 18000 5380 6
+sleep 1200
+screenshot verify_audio_ringtones 2 0
+tap 18000 6200 6
+sleep 2500
+tap 18000 7600 6
+sleep 2500
+swipe 15240 20100 15240 13000 20
+sleep 1000
+
+phase AUDIO_CC_VOL
+swipe 28500 200 28500 5000 25
+sleep 600
+swipe 27580 4200 27580 5400 25
+sleep 500
+swipe 27580 5400 27580 3900 25
+sleep 600
+screenshot verify_audio_cc 2 0
+tap 8000 10000 6
+sleep 800
+
+phase AUDIO_LOCK_WAIT
+sleep 18000
+end_phase

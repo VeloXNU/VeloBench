@@ -71,6 +71,32 @@ NT01_PHASE_FPS phase=SWIPE_LEFT dur_ms=19200 sw_sub=650 sw_ret=648 fps=33.7 vsyn
         self.assertEqual(summary["fsr_fault_beats"], 1)
         self.assertEqual(summary["err_total"], 1)
 
+    def test_parse_phase_low1_frame_times_and_drops(self):
+        sample = """
+[  49.055376]: NT01_PHASE_FPS phase=BOOT_UNLOCK dur_ms=1798 sw_sub=178 sw_ret=176 fps=97.8 afps=99.1 p50=8336 p99=49485 fsr=0x400
+[  49.055446]: NT01_PHASE_LOW1 phase=BOOT_UNLOCK n=175 min_us=8221 max_us=83331 avg_us=10095 drop=10/37 lp50=8332 lp95=16683 lp99=50122 low1_us=83331 low1_fps=12.0 h16=12 h33=6 h50=2
+NT01_PHASE_LOW1 phase=BOOT_UNLOCK n=175 min_us=8221 max_us=83331 avg_us=10095 drop=10/37 lp50=8332 lp95=16683 lp99=50122 low1_us=83331 low1_fps=12.0 h16=12 h33=6 h50=2
+[  60.914678]: NT01_PHASE_FPS phase=NOTIF_DRAG dur_ms=3459 sw_sub=364 sw_ret=364 fps=105.2 afps=104.9 p50=8382 p99=31602 fsr=0x400
+[  60.914794]: NT01_PHASE_LOW1 phase=NOTIF_DRAG n=363 min_us=8248 max_us=50041 avg_us=9527 drop=47/52 lp50=8337 lp95=16688 lp99=33350 low1_us=38928 low1_fps=25.6
+"""
+        parsed = qfps.parse_fps_text(sample)
+        summary = parsed["fps"]
+        phases = parsed["fps_phases"]
+        self.assertEqual(len(phases), 2)
+        self.assertEqual(phases[0]["min_us"], 8221)
+        self.assertEqual(phases[0]["max_us"], 83331)
+        self.assertEqual(phases[0]["avg_us"], 10095)
+        self.assertEqual(phases[0]["drop_act"], 10)
+        self.assertEqual(phases[0]["drop_tot"], 37)
+        self.assertEqual(summary["min_frame_us"], 8221)
+        self.assertEqual(summary["max_frame_us"], 83331)
+        self.assertEqual(summary["drop_frames"], 57)
+        self.assertEqual(summary["drop_frames_total"], 89)
+        self.assertAlmostEqual(summary["low1_fps"], 12.0, places=1)
+        compact = qfps.compact_fps_summary(summary, phases)
+        self.assertEqual(compact["drop_frames"], 57)
+        self.assertEqual(compact["phases"][1]["drop_act"], 47)
+
     def test_service_backfills_fps_for_legacy_evidence_and_usb_script(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

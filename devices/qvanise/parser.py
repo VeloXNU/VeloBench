@@ -335,6 +335,38 @@ def _decode_aline(data: bytes, run_tag_hint: int = 0) -> tuple[dict, dict]:
         "A.gmuseg_rejected": bool(gmuseg),
         "A.panic": a_panic is not None,
     }
+    try:
+        from .qul_codec import parse_ramcon_qul_arena
+    except ImportError:
+        try:
+            from qul_codec import parse_ramcon_qul_arena
+        except ImportError:
+            import sys as _sys
+            import importlib.util as _ilu
+            _qc_path = Path(__file__).resolve().with_name("qul_codec.py")
+            _qc_spec = _ilu.spec_from_file_location("_qvanise_qul_codec", _qc_path)
+            _qc_mod = _ilu.module_from_spec(_qc_spec)
+            _sys.modules["_qvanise_qul_codec"] = _qc_mod
+            _qc_spec.loader.exec_module(_qc_mod)
+            parse_ramcon_qul_arena = _qc_mod.parse_ramcon_qul_arena
+    qul = parse_ramcon_qul_arena(data)
+    if qul is not None:
+        a_line["qul_arena"] = {
+            "boot_tag": qul["boot_tag"],
+            "arena_bytes": qul["arena_bytes"],
+            "fw_exported": qul["fw_exported"],
+            "streams": {
+                k: {
+                    "bytes": v["bytes"],
+                    "write_pos": v["write_pos"],
+                    "read_pos": v["read_pos"],
+                    "dropped_bytes": v["dropped_bytes"],
+                    "overflow_events": v["overflow_events"],
+                }
+                for k, v in qul["streams"].items()
+            },
+        }
+        a_markers["A.qul_fw_log"] = bool(qul["streams"]["firmware"]["bytes"] > 0)
     return a_line, a_markers
 
 

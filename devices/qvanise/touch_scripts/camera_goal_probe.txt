@@ -1,0 +1,24 @@
+# NT01 Camera Goal Probe v6: 2x Rear Photos + Flip to Front + 2x Front Photos + Live Bright Preview Hold
+sleep 2000
+
+phase CAM_OPEN
+tap 12700 13800 8
+sleep 6000
+
+phase CAM_REAR_PHOTOS
+tap 28100 10160 8
+sleep 4000
+tap 28100 10160 8
+sleep 4000
+
+phase CAM_FLIP_FRONT
+swipe 15000 13000 15000 7000 20
+sleep 5000
+
+phase CAM_FRONT_PHOTOS
+tap 28100 10160 8
+sleep 4000
+tap 28100 10160 8
+sleep 5000
+
+end_phase

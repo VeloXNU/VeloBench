@@ -21,7 +21,10 @@ import urllib.request
 from urllib.parse import urlsplit
 from pathlib import Path
 
-BASE = (os.environ.get("VELOBENCH_URL") or os.environ.get("PLUGBENCH_URL", "http://127.0.0.1:8770")).rstrip("/")
+DEFAULT_BASE = (
+    "http://127.0.0.1:8770" if sys.platform == "darwin" else "http://127.0.0.1:8770"
+)
+BASE = os.environ.get("PLUGBENCH_URL", DEFAULT_BASE).rstrip("/")
 DEVICE = "qvanise"
 ROOT = Path(__file__).resolve().parent.parent
 

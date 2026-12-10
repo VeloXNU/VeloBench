@@ -7,7 +7,7 @@ vidpid:
   fastboot: ["18d1:d00d", "18d1:4ee0"]
   edl: ["19d2:0112"]          # crash-EDL (Sahara streaming/error state)
   edl_qdl: ["05c6:9008"]      # stock QDL - never upload a loader from here
-  usb_debug: ["1209:316d"]    # QcomXnuUsbDebug native XNU CDC ACM console
+  usb_debug: ["1209:316d", "1209:316e"]    # QcomXnuUsbDebug (316d) + QcomUsbLink (316e)
   android: ["18d1:d001", "19d2:1352", "19d2:0306"]
 
 usb_ports: ["4-1", "3-1"]     # physical Type-C port paths: USB3 + companion USB2 HS

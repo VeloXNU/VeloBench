@@ -6,11 +6,22 @@ import base64
 import io
 import logging
 import re
+import shutil
 import struct
 import threading
 import time
 import zlib
 from pathlib import Path
+
+from .qul_codec import (
+    CTRL_PHASE,
+    CTRL_PING,
+    CTRL_SNAP_REQ,
+    CTRL_TOUCH_CMD,
+    SNAP_ENC_LZ4,
+    decode_ctrl_rsp,
+    encode_ctrl_req,
+)
 
 log = logging.getLogger("qvanise.usb_touch")
 
@@ -259,13 +270,16 @@ def _sleep_interruptible(seconds: float, stop_event: threading.Event | None = No
 
 
 class UsbControlClient:
-    """Synchronous SXNU1 client riding on top of an active UsbLogCapture."""
+    """Synchronous SXNU1 / QUL1 client riding on top of an active UsbLogCapture."""
 
     def __init__(self, capture, *, stop_event: threading.Event | None = None):
         self.capture = capture
         self.stop_event = stop_event
         self.session: int = 0
         self.seq: int = 0
+
+    def _is_qul(self) -> bool:
+        return bool(getattr(self.capture, "is_qul_mode", False))
 
     def _read_matching_reply(self, expected_verb: str, expected_seq: int | None, timeout: float) -> dict | None:
         deadline = time.monotonic() + max(0.05, float(timeout))
@@ -286,7 +300,60 @@ class UsbControlClient:
             return rep
         return None
 
+    def _read_qul_rsp(self, expected_opcode: int, expected_seq: int, timeout: float) -> dict | None:
+        deadline = time.monotonic() + max(0.05, float(timeout))
+        while time.monotonic() < deadline:
+            if self.stop_event is not None and self.stop_event.is_set():
+                return None
+            rem = max(0.05, deadline - time.monotonic())
+            raw = self.capture.pop_reply(timeout=rem)
+            if raw is None:
+                return None
+            rsp = decode_ctrl_rsp(raw)
+            if rsp is None:
+                continue
+            if rsp["opcode"] != expected_opcode or rsp["seq"] != expected_seq:
+                continue
+            return rsp
+        return None
+
+    def _qul_command(self, opcode: int, *, arg1: int = 0, extra: bytes = b"",
+                     timeout: float = 2.0, busy_retries: int = 60, busy_delay_s: float = 0.03) -> dict:
+        if not self.session:
+            self.hello(timeout=timeout)
+        for _ in range(max(1, busy_retries)):
+            if self.stop_event is not None and self.stop_event.is_set():
+                raise InterruptedError("stopped")
+            self.seq += 1
+            req_seq = self.seq
+            pkt = encode_ctrl_req(opcode, req_seq, arg1=arg1, extra=extra)
+            if not self.capture.write_control(pkt, timeout=timeout):
+                raise RuntimeError(f"failed writing QUL1 ctrl op=0x{opcode:02x}")
+            rsp = self._read_qul_rsp(opcode, req_seq, timeout=timeout)
+            if rsp is None:
+                raise TimeoutError(f"timed out waiting for QUL1 CTRL_RSP op=0x{opcode:02x} seq={req_seq}")
+            if rsp["status"] == 0:
+                return rsp
+            if rsp["status"] == 2:  # QUL_STATUS_ERR_BUSY
+                if not _sleep_interruptible(busy_delay_s, self.stop_event):
+                    raise InterruptedError("stopped")
+                continue
+            raise RuntimeError(f"QUL1 command op=0x{opcode:02x} rejected status={rsp['status']}")
+        raise TimeoutError(f"QUL1 command op=0x{opcode:02x} stayed busy after {busy_retries} retries")
+
     def hello(self, timeout: float = 2.0) -> int:
+        if self._is_qul():
+            self.capture.drain_replies()
+            self.seq += 1
+            req_seq = self.seq
+            pkt = encode_ctrl_req(CTRL_PING, req_seq)
+            if not self.capture.write_control(pkt, timeout=timeout):
+                raise RuntimeError("failed writing QUL1 PING")
+            rsp = self._read_qul_rsp(CTRL_PING, req_seq, timeout=timeout)
+            if not rsp or rsp["status"] != 0:
+                raise RuntimeError(f"QUL1 PING failed: {rsp}")
+            self.session = rsp["value"] or 0x51554C31
+            return self.session
         self.capture.drain_replies()
         pkt = encode_frame(0, 0, "HELLO")
         if not self.capture.write_control(pkt, timeout=timeout):
@@ -341,7 +408,11 @@ class UsbControlClient:
         cx1 = max(0, min(TOUCH_MAX_X, int(x1)))
         cy1 = max(0, min(TOUCH_MAX_Y, int(y1)))
         cf = max(TOUCH_MIN_FRAMES, min(TOUCH_MAX_FRAMES, int(frames)))
-        rep = self.command(f"TOUCH:{cx0:04X}{cy0:04X}{cx1:04X}{cy1:04X}{cf:04X}")
+        if self._is_qul():
+            extra = struct.pack("<5H", cx0, cy0, cx1, cy1, cf)
+            rep = self._qul_command(CTRL_TOUCH_CMD, extra=extra)
+        else:
+            rep = self.command(f"TOUCH:{cx0:04X}{cy0:04X}{cx1:04X}{cy1:04X}{cf:04X}")
         # Wait for the stroke duration so following sleeps represent real dwell time.
         stroke_s = cf * (TOUCH_STEP_US / 1_000_000.0) + 0.015
         _sleep_interruptible(stroke_s, self.stop_event)
@@ -350,7 +421,77 @@ class UsbControlClient:
     def phase(self, name: str) -> dict:
         if not _PHASE_NAME_RE.match(name):
             raise ValueError(f"invalid phase name: {name!r}")
+        if self._is_qul():
+            return self._qul_command(CTRL_PHASE, extra=name.encode("ascii"))
         return self.command(f"PHASE:{name}")
+
+    def _screenshot_qul(
+        self,
+        output_path: str | Path,
+        *,
+        scale: int,
+        rot: int,
+        timeout: float,
+        use_pillow: bool,
+    ) -> dict:
+        if hasattr(self.capture, "drain_qul_snaps"):
+            self.capture.drain_qul_snaps()
+        t0 = time.monotonic()
+        rsp = self._qul_command(CTRL_SNAP_REQ, arg1=scale, timeout=timeout)
+        frame_id = int(rsp["value"])
+        deadline = t0 + max(float(timeout), 5.0)
+        done = None
+        while True:
+            if self.stop_event is not None and self.stop_event.is_set():
+                raise InterruptedError("stopped")
+            rem = deadline - time.monotonic()
+            if rem <= 0:
+                raise TimeoutError(f"QUL1 screenshot id={frame_id} timed out")
+            item = self.capture.pop_qul_snap(timeout=rem)
+            if item is None:
+                raise TimeoutError(f"QUL1 screenshot id={frame_id} stalled")
+            if int(item["frame_id"]) == frame_id:
+                done = item
+                break
+
+        dest = Path(output_path)
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        src_path = Path(done["path"])
+        out_w = int(done["width"])
+        out_h = int(done["height"])
+        if rot != 0 and done.get("rgb24") is not None:
+            out_w, out_h, rot_rgb = rotate_rgb24(out_w, out_h, done["rgb24"], rot)
+            png_blob = encode_png_rgb24(out_w, out_h, rot_rgb, use_pillow=use_pillow)
+            tmp_dest = dest.with_name(f".{dest.name}.{threading.get_ident()}.tmp")
+            tmp_dest.write_bytes(png_blob)
+            tmp_dest.replace(dest)
+            try:
+                src_path.unlink()
+            except OSError:
+                pass
+            png_bytes = len(png_blob)
+        else:
+            if src_path.resolve() != dest.resolve():
+                shutil.move(str(src_path), str(dest))
+            png_bytes = int(done["png_bytes"])
+
+        elapsed = max(0.001, time.monotonic() - t0)
+        enc_bytes = int(done["encoded_bytes"])
+        return {
+            "path": str(dest),
+            "frame_id": frame_id,
+            "width": out_w,
+            "height": out_h,
+            "scale": scale,
+            "rotate": rot,
+            "encoding": "lz4" if int(done["encoding"]) == SNAP_ENC_LZ4 else "raw",
+            "raw_bytes": int(done["raw_bytes"]),
+            "encoded_bytes": enc_bytes,
+            "png_bytes": png_bytes,
+            "crc32": f"{int(done['raw_crc32c']):08x}",
+            "elapsed_s": round(elapsed, 3),
+            "throughput_mbps": round((enc_bytes / (1024.0 * 1024.0)) / elapsed, 2),
+        }
 
     def screenshot(
         self,
@@ -362,13 +503,17 @@ class UsbControlClient:
         chunk_timeout: float = 5.0,
         use_pillow: bool = True,
     ) -> dict:
-        """Capture a lossless PNG screenshot over SXNU1 (`SNAP:<scale>`) + `SXNU1S` stream."""
+        """Capture a lossless PNG screenshot over SXNU1 or QUL1."""
         scale = int(scale)
         if scale not in (1, 2):
             raise ValueError(f"invalid screenshot scale: {scale!r} (expected 1 or 2)")
         rot = int(rotate) % 360
         if rot not in _VALID_ROTATIONS:
             raise ValueError(f"invalid rotation: {rotate!r}")
+        if self._is_qul():
+            return self._screenshot_qul(
+                output_path, scale=scale, rot=rot, timeout=timeout, use_pillow=use_pillow
+            )
         if hasattr(self.capture, "drain_snap_frames"):
             self.capture.drain_snap_frames()
 

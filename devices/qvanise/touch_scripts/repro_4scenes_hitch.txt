@@ -1,0 +1,72 @@
+# 4-Scene Hitch & 1% Low Repro Script v2 (Portrait 1800x2880 -> 30479x20319)
+# Scene 1 (BOOT_UNLOCK) is measured directly in kernel nt01AutoSwipeThread.
+sleep 8000
+
+# ---------------------------------------------------------------------------
+# Scene 2: NOTIF_DRAG — Continuous Notification Center pull-down & dismiss
+# ---------------------------------------------------------------------------
+phase NOTIF_DRAG
+swipe 10000 15 10000 15500 45
+sleep 80
+swipe 15240 19800 15240 4500 40
+sleep 80
+swipe 10000 15 10000 15500 45
+sleep 80
+swipe 15240 19800 15240 4500 40
+sleep 80
+swipe 10000 15 10000 15500 45
+end_phase
+
+sleep 400
+screenshot verify_notif 2 0
+sleep 150
+swipe 15240 19800 15240 4500 38
+sleep 600
+
+# ---------------------------------------------------------------------------
+# Scene 3: APP_LIB — Continuous Home pages <-> App Library swipes
+# ---------------------------------------------------------------------------
+phase APP_LIB
+swipe 26000 10160 4000 10160 44
+sleep 80
+swipe 26000 10160 4000 10160 44
+sleep 80
+swipe 4000 10160 26000 10160 44
+sleep 80
+swipe 26000 10160 4000 10160 44
+sleep 80
+swipe 4000 10160 26000 10160 44
+sleep 80
+swipe 26000 10160 4000 10160 44
+end_phase
+
+sleep 400
+screenshot verify_applib 2 0
+sleep 150
+# Return cleanly to Home Screen Page 1 (2 left-to-right swipes ONLY — no bottom Home-bar swipe!)
+swipe 4000 10160 26000 10160 36
+sleep 400
+swipe 4000 10160 26000 10160 36
+sleep 600
+
+# ---------------------------------------------------------------------------
+# Scene 4: CC_DRAG — Pull down Control Center from top-right corner & dismiss
+# ---------------------------------------------------------------------------
+phase CC_DRAG
+swipe 27800 15 27800 12000 45
+sleep 80
+tap 5000 16000 6
+sleep 220
+swipe 27800 15 27800 12000 45
+sleep 80
+tap 5000 16000 6
+sleep 220
+swipe 27800 15 27800 12000 45
+end_phase
+
+sleep 400
+screenshot verify_cc 2 0
+sleep 150
+tap 5000 16000 6
+sleep 600
+screenshot verify_home_end 2 0
