@@ -1326,4 +1326,3 @@ pre {
 .fps-bar.is-mid { fill: var(--info); opacity: 0.86; }
 .fps-bar.is-low { fill: var(--idle); opacity: 0.72; }
 .fps-bar.is-fault { fill: var(--warn); opacity: 0.92; }
-
