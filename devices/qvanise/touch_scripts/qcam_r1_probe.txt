@@ -1,0 +1,30 @@
+# QcomCamera iOS 18 Round 1 Probe: Home screenshot + Camera.app Rear & Front preview/photo + screenshots
+sleep 30000
+
+phase HOME_SCREEN
+screenshot home 2 0
+sleep 1000
+
+phase CAM_OPEN_REAR
+tap 12700 13800 8
+sleep 6000
+screenshot cam_rear 2 0
+sleep 500
+
+phase CAM_REAR_PHOTO
+tap 28100 10160 8
+sleep 3000
+screenshot cam_rear_photo 2 0
+sleep 500
+
+phase CAM_SWITCH_FRONT
+tap 28100 13200 8
+sleep 4500
+screenshot cam_front 2 0
+sleep 500
+
+phase CAM_FRONT_PHOTO
+tap 28100 10160 8
+sleep 3000
+screenshot cam_front_photo 2 0
+end_phase

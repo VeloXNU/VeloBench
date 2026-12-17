@@ -412,6 +412,8 @@ class FakeService:
         job["status"] = "running"
         job["owner"] = owner
         self.claims.append(job_id)
+        self.active_job = job_id
+        self.active_owner = owner
         return {"job": job}
 
     def job_state(self, job_id, owner, **payload):
@@ -420,6 +422,8 @@ class FakeService:
 
     def result(self, job_id, owner, status, result):
         self.results.append((job_id, owner, status, result))
+        if getattr(self, "active_job", None) == job_id:
+            self.active_job = None
         job = next((j for j in self.jobs if j["id"] == job_id), None)
         if job is not None:
             job["status"] = status

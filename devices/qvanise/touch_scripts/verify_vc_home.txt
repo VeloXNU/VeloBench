@@ -1,0 +1,12 @@
+# Capture Home Screen Page 1 & Page 2 to verify VeloControl.app icon and settled OTA agent
+sleep 30000
+phase VERIFY_VC_HOME
+screenshot home_p1 2 0
+sleep 600
+swipe 25000 10000 4000 10000 35
+sleep 1200
+screenshot home_p2 2 0
+sleep 600
+swipe 4000 10000 25000 10000 35
+sleep 1000
+end_phase

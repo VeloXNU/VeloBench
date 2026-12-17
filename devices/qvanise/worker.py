@@ -381,6 +381,14 @@ class StateWorker:
         if state != "fastboot":
             self._fastboot_reset_done = False
         if state == "android":
+            # Opt-in host-initiated fast exit (CTRL_REBOOT -> PSCI reset -> Android):
+            # finalize using captured USB logs + screenshots without waiting for EDL.
+            if (isinstance(self._usb_touch_result, dict)
+                    and self._usb_touch_result.get("host_exit_sent")
+                    and self._usb_staging_path.is_file()
+                    and self._usb_staging_path.stat().st_size > 0
+                    and self.service is not None):
+                self._finish_host_exit_job(ident)
             # Android == clean slate: the EDL cycle (dump -> fastboot -> reboot ->
             # android) is finished, so drop every per-EDL flag and the manual-recovery
             # marker.  Later fastboot windows belong to a task, not to this worker.
@@ -388,6 +396,7 @@ class StateWorker:
             self._return_android_pending = False
             self._fastboot_reset_done = False
             self._usb_capture_stats = None
+            self._usb_touch_result = None
             self._clear_usb_staging()
             if self.needs_physical:
                 self.needs_physical = False
@@ -712,6 +721,55 @@ class StateWorker:
         if self.fail_streak[stage] >= 2:
             self.needs_physical = True
             self.record(self.ident(), self.state, action="circuit_breaker_" + stage)
+
+    def _finish_host_exit_job(self, ident):
+        """Finalize an opt-in fast_exit job directly from USB logs + screenshots."""
+        active = {}
+        try:
+            active = self.service.active() or {}
+        except (RuntimeError, OSError, ValueError):
+            active = {}
+        job_id = active.get("job_id")
+        owner = active.get("lock_owner")
+        job_tag = active.get("run_tag") or "unknown"
+        if not (job_id and owner):
+            return
+        evidence = dict(
+            run_tag=job_tag,
+            panic=False,
+            host_exit=True,
+            markers={},
+            usb_touch=self._usb_touch_result,
+        )
+        tag_info = dict(run_tag=job_tag, run_tag_source="job")
+        stored = self.store_artifacts(
+            tag_info,
+            None,
+            evidence,
+            job_id=job_id,
+            dump_attempts=[],
+            reset_attempts=[dict(attempt="host_ctrl_reboot", rc=0)],
+            recovery_events=[],
+            reset_target="android",
+        )
+        result = dict(
+            run_tag=stored.get("run_tag"),
+            run_tag_source=stored.get("run_tag_source"),
+            dump=dict(ok=False, size=0, sha256=None, skipped_fast_exit=True),
+            evidence=evidence,
+            parser_ok=True,
+            post_state="android",
+            edl_delay_s=None,
+            host_exit=True,
+            artifacts=stored.get("artifacts") or [],
+            summary="fast_exit round -> %s" % stored.get("dir"),
+        )
+        try:
+            self.service.result(job_id, owner, "done", result)
+            self.record(ident, "android", action="job_result_fast_exit")
+            log.info("fast_exit job %s (%s) finalized directly from USB logs", job_id, job_tag)
+        except (RuntimeError, OSError, ValueError) as err:
+            log.warning("fast_exit job result publish failed: %s", err)
 
     def store_artifacts(self, tag_info, dump_path, evidence, job_id=None,
                         dump_attempts=None, reset_attempts=None, recovery_events=None,

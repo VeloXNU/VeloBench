@@ -1,0 +1,73 @@
+# iPadOS 18 0-Drop Full UI Benchmark (Portrait 1800x2880 -> 30479x20319)
+sleep 8000
+
+# Scene 2: CC_DRAG (top-right Control Center pull-down & dismiss)
+phase CC_DRAG
+swipe 27500 15 27500 14000 45
+sleep 80
+swipe 15240 19800 15240 4500 40
+sleep 80
+swipe 27500 15 27500 14000 45
+sleep 80
+swipe 15240 19800 15240 4500 40
+sleep 80
+swipe 27500 15 27500 14000 45
+end_phase
+
+sleep 350
+screenshot verify_cc 2 0
+sleep 150
+swipe 15240 19800 15240 4500 45
+sleep 600
+
+# Scene 3: APP_LIB (Home screen <-> App Library horizontal swipes)
+phase APP_LIB
+swipe 26000 10160 4000 10160 44
+sleep 80
+swipe 26000 10160 4000 10160 44
+sleep 80
+swipe 4000 10160 26000 10160 44
+sleep 80
+swipe 26000 10160 4000 10160 44
+sleep 80
+swipe 4000 10160 26000 10160 44
+end_phase
+
+sleep 350
+screenshot verify_applib 2 0
+sleep 300
+
+# Scene 4: NOTIF_DRAG (Notification Center pull-down & dismiss)
+phase NOTIF_DRAG
+swipe 10000 15 10000 15500 45
+sleep 80
+swipe 15240 19800 15240 4500 45
+sleep 80
+swipe 10000 15 10000 15500 45
+sleep 80
+swipe 15240 19800 15240 4500 45
+sleep 80
+swipe 10000 15 10000 15500 45
+end_phase
+
+sleep 350
+screenshot verify_notif 2 0
+sleep 150
+swipe 15240 19800 15240 4500 45
+sleep 600
+
+# Scene 5: SPOTLIGHT_PULL
+phase SPOTLIGHT_PULL
+swipe 15240 6500 15240 14600 44
+sleep 450
+tap 22000 10000 6
+sleep 350
+swipe 15240 6500 15240 14600 44
+sleep 450
+tap 22000 10000 6
+sleep 350
+swipe 15240 6500 15240 14600 44
+end_phase
+
+sleep 350
+screenshot verify_spotlight 2 0

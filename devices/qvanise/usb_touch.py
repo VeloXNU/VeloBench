@@ -5,6 +5,7 @@ import argparse
 import base64
 import io
 import logging
+import os
 import re
 import shutil
 import struct
@@ -14,8 +15,10 @@ import zlib
 from pathlib import Path
 
 from .qul_codec import (
+    CTRL_HANDOFF_IOS,
     CTRL_PHASE,
     CTRL_PING,
+    CTRL_REBOOT,
     CTRL_SNAP_REQ,
     CTRL_TOUCH_CMD,
     SNAP_ENC_LZ4,
@@ -425,6 +428,16 @@ class UsbControlClient:
             return self._qul_command(CTRL_PHASE, extra=name.encode("ascii"))
         return self.command(f"PHASE:{name}")
 
+    def reboot(self) -> dict:
+        if self._is_qul():
+            return self._qul_command(CTRL_REBOOT, timeout=5.0)
+        return self.command("REBOOT", timeout=5.0)
+
+    def handoff_ios(self) -> dict:
+        if self._is_qul():
+            return self._qul_command(CTRL_HANDOFF_IOS, arg1=1, timeout=5.0)
+        raise RuntimeError("handoff_ios requires QUL mode")
+
     def _screenshot_qul(
         self,
         output_path: str | Path,
@@ -686,6 +699,14 @@ def parse_touch_script(text: str) -> list[dict]:
                 "rotate": rotate,
                 "line": lineno,
             })
+        elif op == "fast_exit":
+            if len(parts) != 1:
+                raise ValueError(f"line {lineno}: fast_exit takes no arguments")
+            cmds.append({"op": "fast_exit", "line": lineno})
+        elif op == "handoff_ios":
+            if len(parts) != 1:
+                raise ValueError(f"line {lineno}: handoff_ios takes no arguments")
+            cmds.append({"op": "handoff_ios", "line": lineno})
         else:
             raise ValueError(f"line {lineno}: unknown command {parts[0]!r}")
     return cmds
@@ -783,6 +804,7 @@ def run_touch_script(
         shots_dir = Path(capture.output_path).parent / "screenshots"
     else:
         shots_dir = Path.cwd() / "screenshots"
+    want_fast_exit = (os.environ.get("PLUGBENCH_USB_FAST_EXIT") == "1")
     try:
         for cmd in commands:
             if stop_event is not None and stop_event.is_set():
@@ -817,7 +839,23 @@ def run_touch_script(
                         raise
                     log.warning("screenshot %s failed (continuing): %s", cmd["name"], exc)
                     screenshots_errors.append({"name": cmd["name"], "error": str(exc)})
+            elif op == "fast_exit":
+                want_fast_exit = True
+            elif op == "handoff_ios":
+                client.handoff_ios()
+                log.info("usb touch script: CTRL_HANDOFF_IOS acknowledged")
+                _sleep_interruptible(2.0, stop_event)
+                break
         client.phase("DONE")
+        host_exit_sent = False
+        if want_fast_exit:
+            _sleep_interruptible(0.5, stop_event)
+            try:
+                client.reboot()
+                host_exit_sent = True
+                log.info("usb touch script: host-initiated CTRL_REBOOT acknowledged")
+            except (RuntimeError, TimeoutError, OSError) as exc:
+                log.warning("usb touch script: CTRL_REBOOT not supported or failed (%s); falling back to autoreset", exc)
     except InterruptedError:
         return {
             "ok": False, "reason": "stopped", "script": str(script_path),
@@ -838,6 +876,7 @@ def run_touch_script(
         "touches": touches_sent,
         "screenshots": screenshots,
         "screenshots_errors": screenshots_errors,
+        "host_exit_sent": host_exit_sent,
         "elapsed_s": round(time.monotonic() - t0, 2),
     }
 

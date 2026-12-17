@@ -1,0 +1,4 @@
+# Fast switch to iOS USB (05ac:12ab) to install VeloControl.ipa and run 8895 probe
+sleep 20000
+phase USB_HANDOFF_IOS
+handoff_ios

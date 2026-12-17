@@ -240,6 +240,10 @@ class DeviceQueue:
             raise QueueError("illegal transition %s -> %s" % (job.get("status"), new), code=409)
 
     def _wdt(self, image: Path, debug_wdt, diagnostic_wdt=False) -> dict:
+        if self.device_id == "honor_win" and image.suffix.lower() == ".efi":
+            # Honor Win KBL RAM-only UEFI payloads reset in ~5s on fault and
+            # auto-recover to Android without needing NT01's 30s/45s guard-manifest.
+            return dict(ok=True, bark=5000, bite=10000, debug="honor_win_fast")
         try:
             constants = json.loads((image.parent / "guard-manifest.json").read_text()).get(
                 "constants") or {}

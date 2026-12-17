@@ -81,13 +81,20 @@ class TaskExecutor:
         return dict(state=ident.get("state"), serial=ident.get("serial"),
                     vidpid=ident.get("vidpid"), at=round(self.now(), 3))
 
-    def wait_state(self, wanted, timeout_s):
+    def wait_state(self, wanted, timeout_s, stop_if_job_done=None):
         wanted = set(wanted)
         started = self.now()
         while self.now() - started <= timeout_s:
             snap = self.state()
             if snap.get("state") in wanted:
                 return snap, round(self.now() - started, 2)
+            if stop_if_job_done is not None and self.service is not None:
+                try:
+                    act = self.service.active() or {}
+                    if act.get("job_id") != stop_if_job_done:
+                        return dict(state="worker_finalized"), round(self.now() - started, 2)
+                except Exception:  # noqa: BLE001
+                    pass
             self.sleep(self.poll_s)
         return self.state(), round(self.now() - started, 2)
 
@@ -216,11 +223,11 @@ class TaskExecutor:
                                              window_missed=False))
             return dict(ok=False, reason="boot_failed", boot=boot)
         trigger_started = self.now()
-        edl, waited = self.wait_state({"edl"}, self.trigger_deadline_s)
+        edl, waited = self.wait_state({"edl"}, self.trigger_deadline_s,
+                                      stop_if_job_done=job.get("id"))
         self.phase("trigger", state=edl.get("state"), waited_s=waited)
-        if edl.get("state") in ("edl", "edl_qdl"):
-            # EDL handover: the resident worker dumps, resets, stores the tag and
-            # publishes the job result (executor issues no dump/reset commands).
+        if edl.get("state") in ("edl", "edl_qdl", "worker_finalized"):
+            # Handover: the resident worker finalized the job (EDL dump or opt-in fast_exit).
             self.phase("delegated_to_worker", waited_s=waited)
             return dict(ok=True, delegated_to_worker=True, edl_delay_s=waited,
                         job_id=job.get("id"), run_tag=job.get("run_tag"))
